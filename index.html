@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EduENT — Admin Mail</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #17211b;
+      --panel: #202d25;
+      --panel-2: #29382f;
+      --text: #edf3ee;
+      --muted: #aab9ae;
+      --accent: #849889;
+      --accent-dark: #35463b;
+      --danger: #d98b8b;
+      --border: #405247;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; padding: 28px 16px;
+      background: var(--bg); color: var(--text);
+      font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+    .wrap { width: min(760px, 100%); margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 14px; margin-bottom: 24px; }
+    .logo {
+      width: 48px; height: 48px; border-radius: 14px;
+      display: grid; place-items: center; background: var(--accent-dark);
+      font-size: 24px;
+    }
+    h1 { font-size: 22px; margin: 0; }
+    .sub, .muted { color: var(--muted); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; margin-bottom: 16px;
+    }
+    h2 { font-size: 17px; margin: 0 0 14px; }
+    label { display: block; margin: 12px 0 6px; color: var(--muted); }
+    input, textarea {
+      width: 100%; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; color: var(--text); background: #121a15;
+      font: inherit; outline: none;
+    }
+    input:focus, textarea:focus { border-color: var(--accent); }
+    textarea { min-height: 150px; resize: vertical; }
+    button {
+      border: 0; border-radius: 10px; padding: 11px 16px;
+      background: var(--accent); color: #142018; font-weight: 700;
+      font: inherit; cursor: pointer;
+    }
+    button.secondary { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+    .status { min-height: 24px; margin-top: 12px; color: var(--muted); white-space: pre-wrap; }
+    .status.error { color: var(--danger); }
+    .preview {
+      min-height: 70px; padding: 14px; border-radius: 10px;
+      background: var(--panel-2); white-space: pre-wrap; overflow-wrap: anywhere;
+    }
+    .topline { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+    .hidden { display: none !important; }
+    .small { font-size: 12px; color: var(--muted); }
+    @media (max-width: 520px) {
+      body { padding: 18px 12px; }
+      .card { padding: 16px; }
+      .topline { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="logo">✉</div>
+      <div>
+        <h1>EduENT Admin Mail</h1>
+        <div class="sub">Панель публикации объявлений</div>
+      </div>
+    </header>
+
+    <section class="card" id="loginCard">
+      <h2>Вход администратора</h2>
+      <form id="loginForm">
+        <label for="email">Email администратора</label>
+        <input id="email" type="email" autocomplete="username" required>
+        <label for="password">Пароль</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <div class="actions">
+          <button id="loginButton" type="submit">Войти</button>
+        </div>
+      </form>
+      <div class="status" id="loginStatus" role="status"></div>
+      <p class="small">Используй учётную запись, созданную в Firebase Authentication. Не публикуй пароль и не сохраняй его в HTML.</p>
+    </section>
+
+    <section class="card hidden" id="adminCard">
+      <div class="topline">
+        <div>
+          <h2>Новое сообщение</h2>
+          <div class="small" id="accountLabel"></div>
+        </div>
+        <button class="secondary" id="logoutButton" type="button">Выйти</button>
+      </div>
+
+      <label for="message">Текст объявления</label>
+      <textarea id="message" maxlength="2000" placeholder="Напиши объявление для пользователей EduENT..."></textarea>
+      <div class="topline small">
+        <span>Предпросмотр сообщения</span>
+        <span id="counter">0 / 2000</span>
+      </div>
+      <div class="preview" id="preview">Здесь появится предпросмотр.</div>
+      <div class="actions">
+        <button id="publishButton" type="button">Опубликовать</button>
+        <button class="secondary" id="clearButton" type="button">Очистить</button>
+      </div>
+      <div class="status" id="publishStatus" role="status"></div>
+      <p class="small">Публикация заменяет текущее сообщение в EduENT. Приложение проверяет обновления каждые 30 секунд.</p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import {
+      getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getDatabase, ref, get, set, serverTimestamp
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyDsKjLoF2kfd9GdlPS4UiEKhTCYGhc5OY0",
+      authDomain: "gggg-d90c9.firebaseapp.com",
+      databaseURL: "https://gggg-d90c9-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "gggg-d90c9",
+      storageBucket: "gggg-d90c9.firebasestorage.app",
+      messagingSenderId: "802929313167",
+      appId: "1:802929313167:web:d81a7a43b22fe6703337fa",
+      measurementId: "G-M57TB72MZD"
+    };
+
+    // Only this Firebase Auth UID is allowed to publish by the database rules.
+    const ADMIN_UID = "RoxyDQZyvNRJfDngvutuQebokWt1";
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    const db = getDatabase(app);
+
+    const loginCard = document.getElementById("loginCard");
+    const adminCard = document.getElementById("adminCard");
+    const loginForm = document.getElementById("loginForm");
+    const loginStatus = document.getElementById("loginStatus");
+    const publishStatus = document.getElementById("publishStatus");
+    const emailInput = document.getElementById("email");
+    const passwordInput = document.getElementById("password");
+    const messageInput = document.getElementById("message");
+    const preview = document.getElementById("preview");
+    const counter = document.getElementById("counter");
+    const publishButton = document.getElementById("publishButton");
+
+    function showStatus(element, message, isError = false) {
+      element.textContent = message;
+      element.classList.toggle("error", isError);
+    }
+
+    function updatePreview() {
+      const value = messageInput.value;
+      preview.textContent = value || "Здесь появится предпросмотр.";
+      counter.textContent = `${value.length} / 2000`;
+    }
+
+    messageInput.addEventListener("input", updatePreview);
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showStatus(loginStatus, "Выполняется вход...");
+      document.getElementById("loginButton").disabled = true;
+      try {
+        await signInWithEmailAndPassword(auth, emailInput.value.trim(), passwordInput.value);
+        passwordInput.value = "";
+      } catch (error) {
+        showStatus(loginStatus, `Не удалось войти: ${error.message}`, true);
+      } finally {
+        document.getElementById("loginButton").disabled = false;
+      }
+    });
+
+    document.getElementById("logoutButton").addEventListener("click", async () => {
+      await signOut(auth);
+    });
+
+    document.getElementById("clearButton").addEventListener("click", () => {
+      messageInput.value = "";
+      updatePreview();
+      showStatus(publishStatus, "");
+    });
+
+    publishButton.addEventListener("click", async () => {
+      const user = auth.currentUser;
+      if (!user || user.uid !== ADMIN_UID) {
+        showStatus(publishStatus, "Нет прав администратора.", true);
+        return;
+      }
+
+      const message = messageInput.value.trim();
+      if (!message) {
+        showStatus(publishStatus, "Сначала напиши сообщение.", true);
+        return;
+      }
+
+      publishButton.disabled = true;
+      showStatus(publishStatus, "Публикация...");
+      try {
+        await set(ref(db, "mail"), {
+          message: message,
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid
+        });
+        showStatus(publishStatus, "Сообщение опубликовано. Оно появится в EduENT после следующей проверки.");
+      } catch (error) {
+        showStatus(publishStatus, `Ошибка публикации: ${error.message}`, true);
+      } finally {
+        publishButton.disabled = false;
+      }
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        adminCard.classList.add("hidden");
+        loginCard.classList.remove("hidden");
+        document.getElementById("accountLabel").textContent = "";
+        return;
+      }
+
+      if (user.uid !== ADMIN_UID) {
+        await signOut(auth);
+        showStatus(loginStatus, "Этот аккаунт не назначен администратором.", true);
+        return;
+      }
+
+      loginCard.classList.add("hidden");
+      adminCard.classList.remove("hidden");
+      document.getElementById("accountLabel").textContent = `Вход выполнен: ${user.email || "администратор"}`;
+
+      try {
+        const snapshot = await get(ref(db, "mail/message"));
+        if (snapshot.exists()) {
+          messageInput.value = String(snapshot.val());
+          updatePreview();
+        }
+      } catch (error) {
+        showStatus(publishStatus, `Не удалось загрузить текущее сообщение: ${error.message}`, true);
+      }
+    });
+  </script>
+</body>
+</html>
